@@ -14,6 +14,7 @@ The application is designed to make network security monitoring and operational 
 ## Core Features
 
 - **SSH Session Management:** Manage remote SSH connections to network devices.
+- ![MAMINE SSH Sessions](mamine-ssh-sessions.png)
 - **Command Execution:** Execute commands and review their output through a graphical interface.
 - **Log Monitoring:** Monitor Squid logs and web traffic inspection events.
 - **Security Event Highlighting:** Visually emphasize important events, including malware detection and blocked requests.
