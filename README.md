@@ -1,6 +1,8 @@
 
 # MAMINE – OPNsense Command Center
 
+
+![MAMINE Main Interface](mamine-main.png)
 ## Project Overview
 
 MAMINE is a desktop application developed using Python, pywebview, and HTML to simplify SSH session management and security event monitoring within an OPNsense network environment.
