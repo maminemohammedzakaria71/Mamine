@@ -1,0 +1,20 @@
+{
+    "Squid": [
+        {
+            "name": "Command 1",
+            "command": "tail -n 0 -F /var/log/squid/access.log"
+        }
+    ],
+    "C-ICAP": [
+        {
+            "name": "Command 1",
+            "command": "tail -n 0 -F /var/log/cicap/latest.log"
+        }
+    ],
+    "ClamAV": [
+        {
+            "name": "Command 1",
+            "command": "tail -n 0 -F /var/log/clamd/latest.log"
+        }
+    ]
+}
