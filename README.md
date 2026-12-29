@@ -17,6 +17,7 @@ The application is designed to make network security monitoring and operational 
 - ![MAMINE SSH Sessions](mamine-ssh-sessions.png)
 - **Command Execution:** Execute commands and review their output through a graphical interface.
 - **Log Monitoring:** Monitor Squid logs and web traffic inspection events.
+- ![MAMINE Malware Detection](mamine-malware-detection.png)
 - **Security Event Highlighting:** Visually emphasize important events, including malware detection and blocked requests.
 - **Desktop Interface:** Provide an interface independent of the traditional OPNsense web interface.
 
