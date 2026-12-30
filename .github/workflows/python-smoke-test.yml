@@ -34,10 +34,12 @@ jobs:
         run: python -m py_compile main.py
 
       - name: Validate commands.json
-        run: python -c "import json; json.load(open('commands.json', encoding='utf-8')); print('commands.json: OK')"
+        run: |
+          python -c 'import json; json.load(open("commands.json", encoding="utf-8")); print("commands.json: OK")'
 
       - name: Verify Paramiko and Tkinter
-        run: python -c "import tkinter, paramiko; print('Tkinter and Paramiko imports: OK')"
+        run: |
+          python -c 'import tkinter, paramiko; print("Tkinter and Paramiko imports: OK")'
 
       - name: Launch GUI smoke test
         shell: bash
