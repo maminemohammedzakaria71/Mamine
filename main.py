@@ -991,3 +991,558 @@ class CommandCenter:
                 padx=3,
                 pady=2
             )
+
+    def show_single_service(self, name):
+        self.current_view = name
+        self.clear_workspace()
+
+        if self.command_manager.winfo_manager():
+            self.command_manager.pack_forget()
+
+        for column in range(3):
+            self.workspace.columnconfigure(
+                column,
+                weight=0,
+                uniform=""
+            )
+
+        self.workspace.columnconfigure(0, weight=1)
+        self.workspace.rowconfigure(0, weight=1)
+
+        panel = self.create_service_panel(
+            self.workspace,
+            name,
+            large=True
+        )
+
+        panel.grid(
+            row=0,
+            column=0,
+            sticky="nsew",
+            padx=1,
+            pady=1
+        )
+
+        self.update_navigation()
+
+    # --------------------------------------------------
+    # SERVICE PANEL
+    # --------------------------------------------------
+
+    def create_service_panel(self, parent, name, large=False):
+        panel = tk.Frame(
+            parent,
+            bg="#101f38",
+            highlightbackground="#29496d",
+            highlightthickness=1
+        )
+
+        title = tk.Frame(panel, bg="#142b49")
+        title.pack(fill="x")
+
+        tk.Label(
+            title,
+            text=name.upper(),
+            bg="#142b49",
+            fg="#42b5ff",
+            font=("Segoe UI", 18 if large else 11, "bold")
+        ).pack(
+            side="left",
+            padx=14,
+            pady=7 if large else 5
+        )
+
+        controls = tk.Frame(panel, bg="#101f38")
+        controls.pack(fill="x", padx=5, pady=(5, 4))
+
+        buttons = [
+            ("CONNECT", lambda n=name: self.connect_service(n)),
+            ("DISCONNECT", lambda n=name: self.disconnect_service(n)),
+            ("START MONITORING", lambda n=name: self.start_service(n)),
+            ("STOP MONITORING", lambda n=name: self.stop_service(n))
+        ]
+
+        if large:
+            button_font = ("Segoe UI", 10, "bold")
+            button_padx = 5
+            button_pady = 8
+            button_width = 18
+            button_wrap = 250
+        else:
+            button_font = ("Segoe UI", 7, "bold")
+            button_padx = 2
+            button_pady = 5
+            button_width = 0
+            button_wrap = 115
+
+        for label, callback in buttons:
+            tk.Button(
+                controls,
+                text=label,
+                command=callback,
+                bg="#203957",
+                fg="white",
+                activebackground="#087fca",
+                activeforeground="white",
+                relief="flat",
+                font=button_font,
+                width=button_width,
+                padx=button_padx,
+                pady=button_pady,
+                cursor="hand2",
+                wraplength=button_wrap
+            ).pack(
+                side="left",
+                padx=3,
+                fill="x",
+                expand=True
+            )
+
+        output_frame = tk.Frame(panel, bg="#07111f")
+        output_frame.pack(
+            fill="both",
+            expand=True,
+            padx=8 if large else 5,
+            pady=(3, 7)
+        )
+
+        output = tk.Text(
+            output_frame,
+            bg="#07111f",
+            fg="#F3F4F6",
+            insertbackground="white",
+            font=("Consolas", 12 if large else 9),
+            wrap="word",
+            relief="flat",
+            height=25 if large else 12,
+            state="disabled"
+        )
+
+        scrollbar = ttk.Scrollbar(
+            output_frame,
+            orient="vertical",
+            command=output.yview
+        )
+
+        output.configure(yscrollcommand=scrollbar.set)
+
+        scrollbar.pack(side="right", fill="y")
+        output.pack(side="left", fill="both", expand=True)
+
+        output.tag_configure(
+            "highlight_red",
+            foreground="#EF4444"
+        )
+        output.tag_configure(
+            "highlight_green",
+            foreground="#22C55E"
+        )
+        output.tag_configure(
+            "normal",
+            foreground="#F3F4F6"
+        )
+
+        self.output_boxes[name] = output
+        self.render_log_buffer(name)
+
+        return panel
+
+    def get_status_color(self, state):
+        colors = {
+            "DISCONNECTED": "#ffb74d",
+            "CONNECTING": "#42b5ff",
+            "CONNECTED": "#4cdb91",
+            "MONITORING": "#4cdb91",
+            "ERROR": "#ff5555"
+        }
+
+        return colors.get(state, "#d7e6f5")
+
+    # --------------------------------------------------
+    # LOG OUTPUT
+    # --------------------------------------------------
+
+    def is_important_event(self, message):
+        return bool(IMPORTANT_PATTERN.search(message))
+
+    def insert_highlighted_log(self, output, message):
+        matches = []
+
+        for match in RED_PATTERN.finditer(message):
+            matches.append((
+                match.start(),
+                match.end(),
+                "highlight_red"
+            ))
+
+        for match in GREEN_PATTERN.finditer(message):
+            matches.append((
+                match.start(),
+                match.end(),
+                "highlight_green"
+            ))
+
+        # Negative events have priority if patterns overlap.
+        matches.sort(
+            key=lambda item: (
+                item[0],
+                0 if item[2] == "highlight_red" else 1,
+                -(item[1] - item[0])
+            )
+        )
+
+        position = 0
+
+        for start, end, tag in matches:
+            if start < position:
+                continue
+
+            if start > position:
+                output.insert(
+                    "end",
+                    message[position:start],
+                    "normal"
+                )
+
+            output.insert(
+                "end",
+                message[start:end],
+                tag
+            )
+
+            position = end
+
+        if position < len(message):
+            output.insert(
+                "end",
+                message[position:],
+                "normal"
+            )
+
+    def add_output(self, name, message):
+        self.log_buffers[name].append(message)
+
+        if len(self.log_buffers[name]) > 3000:
+            self.log_buffers[name] = self.log_buffers[name][-2500:]
+
+        output = self.output_boxes.get(name)
+
+        if output is None:
+            return
+
+        if self.log_mode == "IMPORTANT" and not self.is_important_event(message):
+            return
+
+        output.configure(state="normal")
+        self.insert_highlighted_log(output, message)
+        output.see("end")
+        output.configure(state="disabled")
+
+    def render_log_buffer(self, name):
+        output = self.output_boxes.get(name)
+
+        if output is None:
+            return
+
+        output.configure(state="normal")
+        output.delete("1.0", "end")
+
+        for message in self.log_buffers[name]:
+            if (
+                self.log_mode == "IMPORTANT"
+                and not self.is_important_event(message)
+            ):
+                continue
+
+            self.insert_highlighted_log(output, message)
+
+        output.see("end")
+        output.configure(state="disabled")
+
+    # --------------------------------------------------
+    # SSH CONTROLS
+    # --------------------------------------------------
+
+    def connect_service(self, name):
+        monitor = self.monitors[name]
+
+        if monitor.connected or monitor.connecting:
+            self.add_output(
+                name,
+                "Connection already active or in progress.\n"
+            )
+            return
+
+        dialog = CredentialsDialog(self.root)
+        self.root.wait_window(dialog)
+
+        if not dialog.result:
+            return
+
+        credentials = dialog.result
+
+        self.service_states[name] = "CONNECTING"
+        self.update_status(name)
+
+        self.add_output(name, "Connecting to OPNsense...\n")
+
+        monitor.connect(
+            credentials["host"],
+            credentials["port"],
+            credentials["username"],
+            credentials["password"]
+        )
+
+    def disconnect_service(self, name):
+        self.monitors[name].disconnect()
+
+    def start_service(self, name):
+        monitor = self.monitors[name]
+
+        if not monitor.connected:
+            self.add_output(
+                name,
+                "Connect before starting monitoring.\n"
+            )
+            return
+
+        monitor.start_monitoring(SERVICES[name]["command"])
+
+    def stop_service(self, name):
+        self.monitors[name].stop_monitoring()
+
+    def update_status(self, name):
+        return
+
+    # --------------------------------------------------
+    # EVENT PROCESSING
+    # --------------------------------------------------
+
+    def process_events(self):
+        try:
+            while True:
+                name, event, data = self.events.get_nowait()
+
+                if event == "output":
+                    self.add_output(name, data)
+
+                elif event == "connected":
+                    self.service_states[name] = "CONNECTED"
+                    self.update_status(name)
+                    self.add_output(name, data + "\n")
+
+                elif event == "monitoring":
+                    self.service_states[name] = "MONITORING"
+                    self.update_status(name)
+                    self.add_output(name, data + "\n")
+
+                elif event == "stopped":
+                    if self.monitors[name].connected:
+                        self.service_states[name] = "CONNECTED"
+                    else:
+                        self.service_states[name] = "DISCONNECTED"
+
+                    self.update_status(name)
+                    self.add_output(name, data + "\n")
+
+                elif event == "disconnected":
+                    self.service_states[name] = "DISCONNECTED"
+                    self.update_status(name)
+                    self.add_output(name, data + "\n")
+
+                elif event == "error":
+                    self.service_states[name] = "ERROR"
+                    self.update_status(name)
+                    self.add_output(name, "ERROR: " + data + "\n")
+
+        except queue.Empty:
+            pass
+
+        if self.root.winfo_exists():
+            self.root.after(100, self.process_events)
+
+    # --------------------------------------------------
+    # EXIT
+    # --------------------------------------------------
+
+    def close_app(self):
+        for monitor in self.monitors.values():
+            monitor.disconnect()
+
+        self.root.destroy()
+
+
+# --------------------------------------------------
+# MAMINE SPLASH SCREEN
+# --------------------------------------------------
+
+def show_splash(root, on_complete):
+    splash = tk.Toplevel(root)
+    splash.overrideredirect(True)
+    splash.configure(bg="#071A35")
+
+    width = 560
+    height = 340
+
+    screen_width = splash.winfo_screenwidth()
+    screen_height = splash.winfo_screenheight()
+
+    x = (screen_width - width) // 2
+    y = (screen_height - height) // 2
+
+    splash.geometry(f"{width}x{height}+{x}+{y}")
+
+    # Outer border
+    outer = tk.Frame(
+        splash,
+        bg="#16466C",
+        padx=1,
+        pady=1
+    )
+    outer.pack(fill="both", expand=True)
+
+    main = tk.Frame(
+        outer,
+        bg="#071A35"
+    )
+    main.pack(fill="both", expand=True)
+
+    # Decorative top line
+    tk.Frame(
+        main,
+        bg="#38BDF8",
+        height=3
+    ).pack(fill="x")
+
+    # Shield symbol
+    shield = tk.Canvas(
+        main,
+        width=90,
+        height=90,
+        bg="#071A35",
+        highlightthickness=0
+    )
+    shield.pack(pady=(28, 5))
+
+    shield.create_polygon(
+        45, 5,
+        78, 17,
+        75, 49,
+        64, 69,
+        45, 84,
+        26, 69,
+        15, 49,
+        12, 17,
+        fill="#0D3154",
+        outline="#38BDF8",
+        width=3
+    )
+
+    shield.create_line(
+        28, 44,
+        40, 56,
+        63, 31,
+        fill="#22D3EE",
+        width=5,
+        capstyle=tk.ROUND,
+        joinstyle=tk.ROUND
+    )
+
+    # Application name
+    tk.Label(
+        main,
+        text="MAMINE",
+        bg="#071A35",
+        fg="#F8FAFC",
+        font=("Segoe UI", 29, "bold")
+    ).pack(pady=(3, 0))
+
+    tk.Label(
+        main,
+        text="OPNsense Command Center",
+        bg="#071A35",
+        fg="#38BDF8",
+        font=("Segoe UI", 11, "bold")
+    ).pack(pady=(1, 18))
+
+    # Progress bar styling
+    style = ttk.Style(splash)
+    style.theme_use("clam")
+
+    style.configure(
+        "Mamine.Horizontal.TProgressbar",
+        troughcolor="#142B49",
+        background="#22D3EE",
+        bordercolor="#142B49",
+        lightcolor="#22D3EE",
+        darkcolor="#22D3EE",
+        thickness=5
+    )
+
+    progress = ttk.Progressbar(
+        main,
+        style="Mamine.Horizontal.TProgressbar",
+        orient="horizontal",
+        mode="determinate",
+        maximum=100,
+        length=330
+    )
+    progress.pack(pady=(0, 12))
+
+    status = tk.Label(
+        main,
+        text="INITIALIZING...",
+        bg="#071A35",
+        fg="#8FA9C7",
+        font=("Consolas", 9)
+    )
+    status.pack()
+
+    # Bottom decorative line
+    tk.Frame(
+        main,
+        bg="#16466C",
+        height=1
+    ).pack(
+        side="bottom",
+        fill="x",
+        padx=35,
+        pady=(0, 18)
+    )
+
+    start_time = time.monotonic()
+    duration = 3.0
+
+    def update_progress():
+        if not splash.winfo_exists():
+            return
+
+        elapsed = time.monotonic() - start_time
+        percentage = min(100, (elapsed / duration) * 100)
+
+        progress["value"] = percentage
+
+        if elapsed >= duration:
+            splash.destroy()
+            on_complete()
+            return
+
+        splash.after(30, update_progress)
+
+    splash.after(30, update_progress)
+
+
+# --------------------------------------------------
+# APPLICATION START
+# --------------------------------------------------
+
+if __name__ == "__main__":
+    root = tk.Tk()
+    root.withdraw()
+
+    def launch_main_application():
+        app = CommandCenter(root)
+        root.deiconify()
+
+    show_splash(root, launch_main_application)
+    root.mainloop()
